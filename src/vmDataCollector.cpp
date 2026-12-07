@@ -791,7 +791,15 @@ QStringList VmDataCollector::getMountImageNamePatterns(const QStringList& imgs){
 
 QString VmDataCollector::getFileNamePattern(const QString& fileFullName){
     QFileInfo f(fileFullName);
-    QString baseFileName = f.completeBaseName();
+    QString baseFileName;
+
+    if (fileFullName.split(".").last().toLower() == "qcow2"){
+        baseFileName = f.completeBaseName();
+    }
+    else {
+       baseFileName = f.fileName();
+    }
+
     baseFileName.remove(QRegularExpression("-id-\\d+"));
 
     return baseFileName;
