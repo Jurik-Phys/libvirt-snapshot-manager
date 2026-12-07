@@ -600,8 +600,12 @@ QVector<ChainNode> SnapTreeModel::getVmAllChainNodes(){
 }
 
 void SnapTreeModel::clearData(){
+    beginResetModel();
+
     m_nodes.clear();
     m_snapImagesFullNames.clear();
+
+    endResetModel();
 }
 
 // End snapTreeModel.cpp

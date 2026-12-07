@@ -92,7 +92,7 @@ void DialogDeleteImage::setRootStorageList(const QStringList& mountStorages){
     for (int i = 0; i < mountStorages.size(); ++i){
         QFileInfo file(mountStorages[i]);
         QString imageFileName = file.fileName();
-        imageFileName.remove(QRegularExpression("-id-\\d+"));
+        imageFileName.remove(QRegularExpression("-id-.*"));
         QStandardItem* imageItem = new QStandardItem("   " + imageFileName);
         m_tableDataModel->setItem(i, 4, imageItem);
         m_rootStorages.push_back(imageFileName);

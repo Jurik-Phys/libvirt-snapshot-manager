@@ -1758,6 +1758,8 @@ bool QAppWindow::delVmImages(const unsigned int& rmIdx){
     }
     else {
         // *** Удалено последнее или единственное хранилище ВМ *** //
+        qDebug() << "[II] [appWindow.cpp] "
+                                 "Удалено последнее или единственное хранилище";
         m_snapInfoWidget->clearData();
         m_snapTreeModel->clearData();
     }

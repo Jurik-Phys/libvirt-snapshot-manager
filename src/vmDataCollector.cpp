@@ -766,7 +766,7 @@ void VmDataCollector::loadVmImagesRawInfoOverQEMU(
                 QFileInfo file(vmImageRawInfo.backFullName);
                 if (file.isSymLink()){
                     vmImageRawInfo.backFullName = snapshotsDir +"/"+
-                                     QFileInfo(file.canonicalFilePath()).fileName();
+                                 QFileInfo(file.canonicalFilePath()).fileName();
                 }
                 vmImagesRawInfo.push_back(vmImageRawInfo);
             }
