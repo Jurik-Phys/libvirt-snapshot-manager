@@ -36,6 +36,9 @@ class VmDataCollector : public QObject {
         QString getNextBlockDevice(const QString& vmName,
                                                         const QString& busType);
 
+        void stopVmDataCollectByTimer(const QString& vmName);
+        void startVmDataCollectByTimer(const QString& vmName);
+        bool isDataCollectByTimer(const QString& vmName);
 
         void vmListStartTimer();
         void vmListStopTimer();

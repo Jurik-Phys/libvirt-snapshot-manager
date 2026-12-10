@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QTemporaryFile>
 #include "vmDataStructs.h"
+#include "appWindow.h"
 
 class SnapManager : public QObject {
 
@@ -43,6 +44,10 @@ class SnapManager : public QObject {
         void createQcow2Images(const QVector<ChainNode>& vmNodes,
                                const QString& newImageSize,
                                const int& insertDriveIndex);
+    signals:
+        void vmStateChangeDisabled(const QString& vmName);
+        void vmStateChangeEnabled(const QString& vmName);
+
     private:
         VMachine m_vm;
         int m_dialogDone = 1050;
@@ -54,6 +59,7 @@ class SnapManager : public QObject {
         bool rebaseImages(const QStringList& parentImages,
                                 const QStringList& idImages,
                                     const QVector<QStringList>& childrenImages);
+        void removeImages(const QStringList& rmImages);
         void doNewRoot(const QStringList& deletedImgs,
                                                   const QStringList& childImgs);
 
@@ -67,6 +73,7 @@ class SnapManager : public QObject {
         const QString m_libVirtConnectURI = "qemu:///system";
         void sleep(const int&);
 
+        QStringList getVmMountStorages();
         QStringList doSnapshotOverQemuImg(const QString& vmName,
                                         const QStringList& workDisks,
                                         const QStringList& snapshotsFullNames);
@@ -77,6 +84,7 @@ class SnapManager : public QObject {
         QString removeVmXmlNetwork(const QString& vmXml);
 
         QString getBackFileFromHiddenChain(const QString& deletedImage);
+        QVector<QStringList> getReadOnlyImages(const QVector<QStringList>& in);
 };
 
 #endif

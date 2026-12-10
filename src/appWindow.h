@@ -43,6 +43,7 @@ class QAppWindow : public QMainWindow {
         void togglePauseVM();
         void deleteSnapshot();
         VMachine getActiveVm();
+        QStringList getVmMountStorages();
         bool checkExternalVmUtilities();
 
         // *** Manage VM images *** //
@@ -62,6 +63,8 @@ class QAppWindow : public QMainWindow {
         void onVmListReady(const QVector<VMachine> vmList);
         void onNewVmInfoReady(const VMachine&);
         void onSnapChainDataLoading(int percent);
+        void onVmStateChangeDisabled(const QString& vmName);
+        void onVmStateChangeEnabled(const QString& vmName);
 
     private:
         const int m_appWindowWidth  = 945;
@@ -93,6 +96,7 @@ class QAppWindow : public QMainWindow {
         QStringList   m_driveDevNames;
         QString       m_currentVmName;
         QString       m_currentVmUUID;
+        QString       m_noStateChangeVmName;
         QToolButton*  m_takeSnapBtn;
         QToolButton*  m_gotoBtn;
         QToolButton*  m_startBtn;
@@ -160,6 +164,7 @@ class QAppWindow : public QMainWindow {
         bool isLibvirtPolkitEnabled();
 
         int getSnapImagesId(const QString& imageFullName);
+        bool isVmStateChangeEnabled(const QString& vmName);
 };
 
 #endif

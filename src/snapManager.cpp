@@ -179,7 +179,9 @@ QStringList SnapManager::doSnapshotOverVirsh(const QString& vmName,
     //     Таким образом кратковременное включение ВМ позволит "сбросить"     //
     //     владельца до этого не читаемого файла на <username>:libvirt-qemu   //
     //     и получить право чтения и записи в него                            //
+    emit vmStateChangeDisabled(vmName);
     this->turnOnOffVirtualMachine(vmName);
+    emit vmStateChangeEnabled(vmName);
 
     // *** Закрытие диалогового окна с прогрессом создания снапшота *** //
     //     Перед закрытием диалог повисит со 100%, чтобы не было        //
@@ -455,11 +457,89 @@ bool SnapManager::deleteSnapshot(const QString& vmName, const QString& snapName,
             // a) один родитель (или родителя нет в случае корневого узла)
             // б) один или более потомков(по размеру childrenImagesFullNames
 
+            // ************************* Теория ************************* //
+            //   При запуске вся цепочка сохранения меняет владельца      //
+            // на user:group из /etc/libvirt/qemu.conf.                   //
+            //   При выключении виртуальной машины вышестоящая цепочка    //
+            // backing-files, будучи доступной только для чтения,         //
+            // сохраняет владельца из qemu.conf, а файлы                  //
+            // подключенные непосредственно к виртуальной машине,         //
+            // принимающие на себя изменения файловой системы после       //
+            // выключения виртуальной машины имеют владельца root:root.   //
+            //   В итоге нет возможности удалить вышестоящий снапшот      //
+            // т.к., возможности записи в подключенный образ c владельцем //
+            // root:root для qemu-img из-под user:group нет. Запись нужна //
+            // и для rebase, и даже для commit без очисти файла верхнего  //
+            // слоя (children).                                           //
+            //   Есть решение через лютые костыли (всё для того, чтобы
+            // обойтись без повышения прав для libvirt-snapshot-manager). //
+            // Предлагается создать временный снапшот от workpoint        //
+            // или activepoint, включить выключить виртуальную машину,    //
+            // удалить временный снапшот, вернуть точку монтирования.     //
+            // Манипуляция сменит владельца на workpoint | activepoint    //
+            // на user:group и позволит произвести необходимую запись.    //
+            //                                                            //
+            // П.С. Есть гипотеза, что владелец должен сохраняться,       //
+            // через сохранение данной информации в атрибутах файловой    //
+            // системы (xattr), но при разработке образы лежат на NFS,    //
+            // где данный механизм не работает, поэтому гипотеза          //
+            // остаётся (пока) без проверки.                              //
+            // ********************************************************** //
+
             // Задача перебазировать все жёсткие диски потомков (children)
             // с текущего места (id) на родителя (parentId) текущего узла
             QStringList parentImages = node.backFullNames;
             QStringList idImages = node.imagesFullNames;
             QVector<QStringList> childrenImages = node.childrenImagesFullNames;
+
+            // Cписок потомков без прав на запись, c группировкой по снапшотам
+            QVector<QStringList> roChildrenImages;
+            roChildrenImages = getReadOnlyImages(childrenImages);
+
+            if (!roChildrenImages.isEmpty()){
+                // Сохранение списка подключенных хранилищ, который будет //
+                // необходим для восстановления исходного состояния после //
+                // манипуляций по "добыче" прав на запись для файлов из   //
+                // списка roChildrenImages                                //
+                // ****************************************************** //
+                QStringList vmMountStorages = getVmMountStorages();
+
+                for (int n = 0; n < roChildrenImages.size(); ++n){
+                    // *********************** Теория ********************** //
+                    // Для каждого узла сохранения необходимо:               //
+                    // - 1. Создать снапшот с его подключением к ВМ          //
+                    // - 2. Включить и выключить ВМ, в результате чего       //
+                    //      вся ветка в т.ч., и файлы из roChildrenImages[n] //
+                    //      приобретут владельца из /etc/libvirt/qemu.conf   //
+                    // - 3. Удалить файлы временного снапшота                //
+                    // - 4. Восстановить изначальное подключение хранилищ    //
+                    // - 5. Продолжить манипуляцию по удалению вышестоящей   //
+                    //      точки сохранения                                 //
+                    // ***************************************************** //
+
+                    // п. 1.
+                    QStringList fkSn = doSnapshot(vmName,
+                                                   "fakeName",
+                                                   roChildrenImages[n], true);
+                    // п. 2.
+                    // *** Перед непосредственным удалением необходимо
+
+                    emit vmStateChangeDisabled(vmName);
+                    this->turnOnOffVirtualMachine(vmName);
+                    emit vmStateChangeEnabled(vmName);
+
+                    // п. 3.
+                    removeImages(fkSn);
+                }
+
+                // п. 4.
+                switchVmMountStorages(vmName, vmMountStorages);
+
+                // Файлы, далее участвующие в перебазировании (rebase) теперь //
+                // принадлежат user:group из qemu.conf и доступны для записи  //
+                // ********************************************************** //
+            }
+
             return rebaseImages(parentImages, idImages, childrenImages);
         }
     }
@@ -653,12 +733,7 @@ bool SnapManager::rebaseImages(const QStringList& parentImages,
     }
 
     // *** Really delelte snapshot files *** //
-    for (int k = 0; k < idImages.size(); ++k){
-        QFile file(idImages[k]);
-        if (file.exists()){
-            file.remove();
-        }
-    }
+    removeImages(idImages);
 
     // *** Задержать закрытие прогресса при выполнении работы *** //
     //        Отображение 100% индикатора в течение 1,25 с
@@ -669,6 +744,15 @@ bool SnapManager::rebaseImages(const QStringList& parentImages,
     progress->close();
     progress->deleteLater();
     return true;
+}
+
+void SnapManager::removeImages(const QStringList& rmImages){
+    for (int k = 0; k < rmImages.size(); ++k){
+        QFile file(rmImages[k]);
+        if (file.exists()){
+            file.remove();
+        }
+    }
 }
 
 void SnapManager::doNewRoot(const QStringList& deletedImages,
@@ -894,5 +978,40 @@ QString SnapManager::getBackFileFromHiddenChain(const QString& deletedImage){
     }
 
     return res;
+}
+
+QVector<QStringList> SnapManager::getReadOnlyImages(const QVector<QStringList>&
+                                                                      inImages){
+    QVector<QStringList> roChildrenImages;
+
+    // *** Если хотя бы один из файлов снапшота не доступен для чтения, *** //
+    // то весь набор файлов автоматически уходит в вектор с ro файлами.     //
+    // В целом ситуации, когда для записи недоступен только один файл из    //
+    // нескольких, соответввующих одному снапшоту, быть не должно.          //
+    // ******************************************************************** //
+
+    for (int n = 0; n < inImages.size(); ++n){
+        for (int i = 0; i < inImages[n].size(); ++i){
+            QFileInfo file(inImages[n][i]);
+            if (!file.isWritable()) {
+                roChildrenImages.push_back(inImages[n]);
+                break;
+            }
+        }
+    }
+
+    return roChildrenImages;
+}
+
+QStringList SnapManager::getVmMountStorages(){
+    QStringList mountStorages;
+
+    QAppWindow* appWindow = qobject_cast<QAppWindow*>(parentWindow);
+
+    if (appWindow) {
+        mountStorages = appWindow->getVmMountStorages();
+    }
+
+    return mountStorages;
 }
 // End snapManager.cpp

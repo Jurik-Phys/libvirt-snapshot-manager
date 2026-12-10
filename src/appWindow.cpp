@@ -536,6 +536,24 @@ void QAppWindow::modVmIntoFrame(const QVector<VMachine>& toModVmList){
         // *** Изменения произошли в выделенной сейчас ВМ ? *** //
         bool isSelectVM = false;
         if ( modIdx == m_selectedVmIndex ){
+            // *** При удалении узла на уровень выше рабочей точки *** //
+            // приходится "побороться" за возможность записи в рабочую //
+            // точку из-под пользователя без повышенных прав. Борьба   //
+            // заключается в том, что создаётся временный снапшот      //
+            // и производится включение/выключение виртуальной машины. //
+            // В результате этого вся вышестоящая цепочка приобретает  //
+            // владельца из /etc/libvirt/qemu.conf, но в состоянии     //
+            // ВМ можно заметить трепыхание вида "вкл/выкл". Это       //
+            // трепыхание обходится временным при переключении         //
+            // состояния ВМ отключением отображения изменения          //
+            // состояния виртуальной машины. Реализовано через сигналы //
+            // в SnapManager'е и слотах в QAppWindow.                  //
+            // ******************************************************* //
+            bool isApplyModVm = isVmStateChangeEnabled(m_vmList[modIdx].name);
+            if (!isApplyModVm){
+                return;
+            }
+
             isSelectVM = true;
         }
 
@@ -1041,6 +1059,10 @@ void QAppWindow::deleteSnapshot(){
 
     // *** Удаление снапшота с диска *** //
     SnapManager* snapManager = new SnapManager(this);
+    QObject::connect(snapManager, &SnapManager::vmStateChangeDisabled,
+                                    this, &QAppWindow::onVmStateChangeDisabled);
+    QObject::connect(snapManager, &SnapManager::vmStateChangeEnabled,
+                                    this, &QAppWindow::onVmStateChangeEnabled);
     bool doneDelete;
     QString snapName = m_activeNode.name;
     doneDelete = snapManager->deleteSnapshot(m_currentVmName, snapName, node);
@@ -1842,5 +1864,27 @@ void QAppWindow::sortVmList(QVector<VMachine>& vmList){
         }
     );
 }
+
+QStringList QAppWindow::getVmMountStorages(){
+    return m_mountStorages;
+}
+
+void QAppWindow::onVmStateChangeDisabled(const QString& vmName){
+    m_noStateChangeVmName = vmName;
+}
+
+void QAppWindow::onVmStateChangeEnabled(const QString& vmName){
+    if (m_noStateChangeVmName.contains(vmName)){
+        m_noStateChangeVmName.clear();
+    }
+}
+
+bool QAppWindow::isVmStateChangeEnabled(const QString& vmName){
+    if (m_noStateChangeVmName != vmName) {
+        return true;
+    }
+    return  false;
+}
+
 
 // End appWindow.cpp
