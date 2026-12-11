@@ -10,7 +10,10 @@ SnapManager::~SnapManager(){
 
 QStringList SnapManager::doSnapshot(const QString& vmName,
                                     const QString& snapName,
-                                    const QStringList& workDisks, bool silence){
+                                    const QStringList& workDisks,
+                                    bool silence,
+                                    QProgressDialog* progress,
+                                    int* doneNodeCount){
     // *** Подтверждение создания снапшота *** //
     if (!silence) {
         QMessageBox::StandardButton reply = QMessageBox::question(
@@ -51,19 +54,22 @@ QStringList SnapManager::doSnapshot(const QString& vmName,
     bool allWorkDiskImagesReadable = checkAllImagesReadable(workDisks);
 
     if (allWorkDiskImagesReadable){
-        doSnapshotOverQemuImg(vmName, workDisks, snapshotsFullNames);
+        doSnapshotOverQemuImg(vmName, workDisks,
+                                   snapshotsFullNames, progress, doneNodeCount);
     }
     else {
-        doSnapshotOverVirsh(vmName, workDisks, snapshotsFullNames);
+        doSnapshotOverVirsh(vmName, workDisks,
+                                   snapshotsFullNames, progress, doneNodeCount);
     }
-
 
     return snapshotsFullNames;
 }
 
 QStringList SnapManager::doSnapshotOverQemuImg(const QString& vmName,
                                          const QStringList& workDisks,
-                                         const QStringList& snapshotsFullNames){
+                                         const QStringList& snapshotsFullNames,
+                                         QProgressDialog* progress,
+                                         int* doneNodeCount){
     // *** Английский язык в выводе утилиты qemu-img *** //
     QProcessEnvironment env;
     env.insert("LANG", "C");
@@ -72,8 +78,24 @@ QStringList SnapManager::doSnapshotOverQemuImg(const QString& vmName,
     //     например, несколько десятков, то процесс создания    //
     //     снимка занимает ощутимое время.                      //
     //     Предлагается отображать ход создания снимка.         //
-    QProgressDialog* progress = nullptr;
-    progress = createNewQProgressDialog(snapshotsFullNames.size(),parentWindow);
+    //                                                          //
+    //     При удалении снапшота на уровень выше от рабочей     //
+    //     точки, необходимы манипуляции по созданию временных  //
+    //     снапшотов, число снапшотов соответствует числу       //
+    //     рабочих точек, файлы которых не доступны для записи. //
+    //     Прогресс создания временных точек надо отображать    //
+    //     т.к., процесс не мгновенный, для этого вводится      //
+    //     внешний QProgressDialog, отображающий информацию     //
+    //     совокупную для всех создаваемых снапшотов.           //
+    // ******************************************************** //
+    bool isExternalProgressDialog = false;
+    if (progress == nullptr){
+        progress = createNewQProgressDialog(snapshotsFullNames.size(),
+                                                                  parentWindow);
+    }
+    else {
+        isExternalProgressDialog = true;
+    }
     progress->show();
 
     // Индексы у workDisks и snapshotsFullNames согласованы
@@ -98,7 +120,13 @@ QStringList SnapManager::doSnapshotOverQemuImg(const QString& vmName,
         process.start("qemu-img", qemuImgArguments);
 
         loop.exec();
-        progress->setValue(n + 1);
+        if (doneNodeCount == nullptr){
+            progress->setValue(n + 1);
+        }
+        else {
+            int prevDone = (*doneNodeCount)*snapshotsFullNames.size();
+            progress->setValue(prevDone + n + 1);
+        }
     }
 
     // Смена точки монтирования в VM
@@ -107,16 +135,20 @@ QStringList SnapManager::doSnapshotOverQemuImg(const QString& vmName,
     // *** Закрытие диалогового окна с прогрессом создания снапшота *** //
     //     Перед закрытием диалог повисит со 100%, чтобы не было        //
     //     лишнего "мельтешения" в случае короткой по времени операции  //
-    this->sleep(m_dialogDone);
-    progress->close();
-    progress->deleteLater();
+    if (!isExternalProgressDialog){
+        this->sleep(m_dialogDone);
+        progress->close();
+        progress->deleteLater();
+    }
 
     return snapshotsFullNames;
 }
 
 QStringList SnapManager::doSnapshotOverVirsh(const QString& vmName,
                                          const QStringList& workDisks,
-                                         const QStringList& snapshotsFullNames){
+                                         const QStringList& snapshotsFullNames,
+                                         QProgressDialog* progress,
+                                         int* doneNodeCount){
     // *** Для сохранения возможности отображать прогресс создания *** //
     //     снапшотов, последние созаются отдельно для каждого диска.   //
 
@@ -134,8 +166,24 @@ QStringList SnapManager::doSnapshotOverVirsh(const QString& vmName,
     //     например, несколько десятков, то процесс создания    //
     //     снимка занимает ощутимое время.                      //
     //     Предлагается отображать ход создания снимка.         //
-    QProgressDialog* progress = nullptr;
-    progress = createNewQProgressDialog(snapshotsFullNames.size(),parentWindow);
+    //                                                          //
+    //     При удалении снапшота на уровень выше от рабочей     //
+    //     точки, необходимы манипуляции по созданию временных  //
+    //     снапшотов, число снапшотов соответствует числу       //
+    //     рабочих точек, файлы которых не доступны для записи. //
+    //     Прогресс создания временных точек надо отображать    //
+    //     т.к., процесс не мгновенный, для этого вводится      //
+    //     внешний QProgressDialog, отображающий информацию     //
+    //     совокупную для всех создаваемых снапшотов.           //
+    // ******************************************************** //
+    bool isExternalProgressDialog = false;
+    if (progress == nullptr){
+        progress = createNewQProgressDialog(snapshotsFullNames.size(),
+                                                                  parentWindow);
+    }
+    else {
+        isExternalProgressDialog = true;
+    }
     progress->show();
 
     // Включение создания снапшота для i-ого диска и формирование общей
@@ -163,7 +211,13 @@ QStringList SnapManager::doSnapshotOverVirsh(const QString& vmName,
         process.start("virsh", {"--connect=" + m_libVirtConnectURI, virshArgs});
 
         loop.exec();
-        progress->setValue(i + 1);
+        if (doneNodeCount == nullptr){
+            progress->setValue(i + 1);
+        }
+        else {
+            int prevDone = (*doneNodeCount)*snapshotsFullNames.size();
+            progress->setValue(prevDone + i + 1);
+        }
 
         // *** После i-ого снапшота в виртуальной машине будет подключен *** //
         //     не workDisks[i], а snapshotsFullNames[i]. Это надо учесть     //
@@ -186,9 +240,11 @@ QStringList SnapManager::doSnapshotOverVirsh(const QString& vmName,
     // *** Закрытие диалогового окна с прогрессом создания снапшота *** //
     //     Перед закрытием диалог повисит со 100%, чтобы не было        //
     //     лишнего "мельтешения" в случае короткой по времени операции  //
-    this->sleep(m_dialogDone);
-    progress->close();
-    progress->deleteLater();
+    if (!isExternalProgressDialog){
+        this->sleep(m_dialogDone);
+        progress->close();
+        progress->deleteLater();
+    }
 
     return snapshotsFullNames;
 }
@@ -503,6 +559,10 @@ bool SnapManager::deleteSnapshot(const QString& vmName, const QString& snapName,
                 // списка roChildrenImages                                //
                 // ****************************************************** //
                 QStringList vmMountStorages = getVmMountStorages();
+                QString wmTitle("Preparing to delete snapshot");
+                QProgressDialog* progress = createNewQProgressDialog(
+                    roChildrenImages.size()*roChildrenImages.first().size(),
+                                                        parentWindow, &wmTitle);
 
                 for (int n = 0; n < roChildrenImages.size(); ++n){
                     // *********************** Теория ********************** //
@@ -520,7 +580,10 @@ bool SnapManager::deleteSnapshot(const QString& vmName, const QString& snapName,
                     // п. 1.
                     QStringList fkSn = doSnapshot(vmName,
                                                    "fakeName",
-                                                   roChildrenImages[n], true);
+                                                   roChildrenImages[n],
+                                                   true,
+                                                   progress,
+                                                   &n);
                     // п. 2.
                     // *** Перед непосредственным удалением необходимо
 
@@ -532,8 +595,13 @@ bool SnapManager::deleteSnapshot(const QString& vmName, const QString& snapName,
                     removeImages(fkSn);
                 }
 
+                // this->sleep(m_dialogDone);
+                progress->close();
+                progress->deleteLater();
+
                 // п. 4.
                 switchVmMountStorages(vmName, vmMountStorages);
+
 
                 // Файлы, далее участвующие в перебазировании (rebase) теперь //
                 // принадлежат user:group из qemu.conf и доступны для записи  //
@@ -879,10 +947,16 @@ bool SnapManager::checkWriteAccessToDirs(const QStringList& dirsForWriteCheck,
 }
 
 QProgressDialog* SnapManager::createNewQProgressDialog(const int& maxValue,
-                                                        QWidget* parentWindow){
+                                                       QWidget* parentWindow,
+                                                       QString* wmTitle){
     QProgressDialog* progress = new QProgressDialog("", "", -1,
                                                         maxValue, parentWindow);
-    progress->setWindowTitle("Operation progress");
+    if (wmTitle == nullptr){
+        progress->setWindowTitle("Operation progress");
+    }
+    else {
+        progress->setWindowTitle(*wmTitle);
+    }
     progress->setCancelButton(nullptr);
     progress->setWindowFlags(Qt::Dialog
                             | Qt::WindowTitleHint

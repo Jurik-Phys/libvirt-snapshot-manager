@@ -27,8 +27,12 @@ class SnapManager : public QObject {
         SnapManager(QWidget* parent = nullptr);
         ~SnapManager();
 
-        QStringList doSnapshot(const QString& vmName, const QString& snapName,
-                      const QStringList& mntStorages, bool silenceFlag = false);
+        QStringList doSnapshot(const QString& vmName,
+                               const QString& snapName,
+                               const QStringList& mntStorages,
+                               bool silenceFlag = false,
+                               QProgressDialog* progress = nullptr,
+                               int* doneNodeCount = nullptr);
         QStringList gotoSnapshot(const QString& vmName, const ChainNode& node);
         bool deleteSnapshot(const QString& vmName, const QString& snapName,
                                                          const ChainNode& node);
@@ -67,7 +71,8 @@ class SnapManager : public QObject {
                                             QStringList* noWriteDirs = nullptr);
         bool checkAllImagesReadable(const QStringList&);
         QProgressDialog* createNewQProgressDialog(const int& maxValue,
-                                                     QWidget* parent = nullptr);
+                                                  QWidget* parent = nullptr,
+                                                  QString* wmTitle = nullptr);
         long int getRebaseDataValue(const QString& backFullName,
                                                     const QString& rebaseImage);
         const QString m_libVirtConnectURI = "qemu:///system";
@@ -76,10 +81,14 @@ class SnapManager : public QObject {
         QStringList getVmMountStorages();
         QStringList doSnapshotOverQemuImg(const QString& vmName,
                                         const QStringList& workDisks,
-                                        const QStringList& snapshotsFullNames);
+                                        const QStringList& snapshotsFullNames,
+                                        QProgressDialog* progress = nullptr,
+                                        int* doneNodeCount = nullptr);
         QStringList doSnapshotOverVirsh(const QString& vmName,
                                         const QStringList& workDisk,
-                                        const QStringList& snapshotsFullNames);
+                                        const QStringList& snapshotsFullNames,
+                                        QProgressDialog* progress = nullptr,
+                                        int* doneNodeCount = nullptr);
         void turnOnOffVirtualMachine(const QString& vmName);
         QString removeVmXmlNetwork(const QString& vmXml);
 
